@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Header from "@/components/Header";
 import BookCard, { type Book } from "@/components/BookCard";
 import AuthModal from "@/components/AuthModal";
 import PurchaseContactModal from "@/components/PurchaseContactModal";
-import BookListingForm from "@/components/BookListingForm";
+import BookListingForm, { type BookListingFormData } from "@/components/BookListingForm";
 import Footer from "@/components/Footer";
 import { useLocation } from "wouter";
+import { storage, type BookListing } from "@/lib/storage";
 
 export default function HomePage() {
   const [, setLocation] = useLocation();
@@ -15,54 +16,17 @@ export default function HomePage() {
   const [showListingForm, setShowListingForm] = useState(false);
   
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [userEmail, setUserEmail] = useState("");
+  const [user, setUser] = useState(storage.getUser());
+  const [books, setBooks] = useState<BookListing[]>([]);
 
-  const mockBooks: Book[] = [
-    {
-      id: "1",
-      title: "자료구조와 알고리즘",
-      courseName: "자료구조",
-      department: "소프트웨어학부",
-      price: 15000,
-      condition: "상",
-      sellerName: "김국민",
-      sellerStudentId: "20210001",
-      isSold: false,
-    },
-    {
-      id: "2",
-      title: "운영체제론",
-      courseName: "운영체제",
-      department: "소프트웨어학부",
-      price: 18000,
-      condition: "중",
-      sellerName: "이학생",
-      sellerStudentId: "20200123",
-      isSold: false,
-    },
-    {
-      id: "3",
-      title: "미적분학",
-      courseName: "미적분학1",
-      department: "수학과",
-      price: 12000,
-      condition: "상",
-      sellerName: "박수학",
-      sellerStudentId: "20210456",
-      isSold: true,
-    },
-    {
-      id: "4",
-      title: "일반물리학",
-      courseName: "물리학1",
-      department: "물리학과",
-      price: 20000,
-      condition: "중",
-      sellerName: "최과학",
-      sellerStudentId: "20190789",
-      isSold: false,
-    },
-  ];
+  useEffect(() => {
+    const storedUser = storage.getUser();
+    if (storedUser) {
+      setIsAuthenticated(true);
+      setUser(storedUser);
+    }
+    setBooks(storage.getBooks());
+  }, []);
 
   const handleSellClick = () => {
     if (!isAuthenticated) {
@@ -83,9 +47,14 @@ export default function HomePage() {
 
   const handleLogin = (email: string, password: string) => {
     console.log("로그인:", email, password);
-    setIsAuthenticated(true);
-    setUserEmail(email);
-    setAuthModalOpen(false);
+    const existingUser = storage.getUser();
+    if (existingUser && existingUser.email === email) {
+      setIsAuthenticated(true);
+      setUser(existingUser);
+      setAuthModalOpen(false);
+    } else {
+      alert("등록되지 않은 사용자입니다. 회원가입을 먼저 진행해주세요.");
+    }
   };
 
   const handleSignup = (
@@ -96,24 +65,60 @@ export default function HomePage() {
     department: string,
     phone: string
   ) => {
-    console.log("회원가입:", { email, password, name, studentId, department, phone });
+    const userData = { email, name, studentId, department, phone };
+    storage.setUser(userData);
     setIsAuthenticated(true);
-    setUserEmail(email);
+    setUser(userData);
     setAuthModalOpen(false);
+    alert("회원가입이 완료되었습니다!");
   };
 
   const handleLogout = () => {
+    storage.clearUser();
     setIsAuthenticated(false);
-    setUserEmail("");
+    setUser(null);
   };
 
-  const handleListingSubmit = (data: any) => {
-    console.log("책 등록:", data);
+  const handleListingSubmit = (data: BookListingFormData) => {
+    if (!user) return;
+
+    const imageUrl = data.image ? URL.createObjectURL(data.image) : undefined;
+    
+    const newBook: BookListing = {
+      id: Date.now().toString(),
+      title: data.title,
+      courseName: data.courseName,
+      department: data.department,
+      price: parseInt(data.price),
+      condition: data.condition,
+      description: data.description,
+      imageUrl,
+      sellerName: user.name,
+      sellerEmail: user.email,
+      sellerStudentId: user.studentId,
+      sellerPhone: user.phone,
+      isSold: false,
+      createdAt: new Date().toISOString(),
+    };
+
+    storage.addBook(newBook);
+    setBooks(storage.getBooks());
     setShowListingForm(false);
+    alert("책이 성공적으로 등록되었습니다!");
   };
 
-  const handleAdSubmit = (data: any) => {
-    console.log("광고 신청:", data);
+  const handleAdSubmit = (data: {
+    companyName: string;
+    ceoName: string;
+    phone: string;
+    email: string;
+  }) => {
+    const newAd = {
+      id: Date.now().toString(),
+      ...data,
+      createdAt: new Date().toISOString(),
+    };
+    storage.addAd(newAd);
     alert("광고 신청이 접수되었습니다!");
   };
 
@@ -126,17 +131,17 @@ export default function HomePage() {
           onLoginClick={() => setAuthModalOpen(true)}
           onLogoClick={() => setShowListingForm(false)}
           isAuthenticated={isAuthenticated}
-          userEmail={userEmail}
+          userEmail={user?.email}
           onLogout={handleLogout}
         />
         <main className="flex-1 py-8 px-4">
           <BookListingForm
             onSubmit={handleListingSubmit}
             onCancel={() => setShowListingForm(false)}
-            userEmail={userEmail}
-            userName="김국민"
-            userStudentId="20210001"
-            userPhone="010-1234-5678"
+            userEmail={user?.email}
+            userName={user?.name}
+            userStudentId={user?.studentId}
+            userPhone={user?.phone}
           />
         </main>
         <Footer onAdSubmit={handleAdSubmit} />
@@ -152,7 +157,7 @@ export default function HomePage() {
         onLoginClick={() => setAuthModalOpen(true)}
         onLogoClick={() => setLocation("/")}
         isAuthenticated={isAuthenticated}
-        userEmail={userEmail}
+        userEmail={user?.email}
         onLogout={handleLogout}
       />
 
@@ -170,19 +175,26 @@ export default function HomePage() {
           <div className="mb-8">
             <h2 className="text-2xl font-bold mb-2">판매 중인 전공서적</h2>
             <p className="text-muted-foreground">
-              {mockBooks.filter((b) => !b.isSold).length}권의 책이 판매 중입니다
+              {books.filter((b) => !b.isSold).length}권의 책이 판매 중입니다
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {mockBooks.map((book) => (
-              <BookCard
-                key={book.id}
-                book={book}
-                onPurchaseClick={handlePurchaseClick}
-              />
-            ))}
-          </div>
+          {books.length === 0 ? (
+            <div className="text-center py-12 text-muted-foreground">
+              <p>아직 등록된 책이 없습니다.</p>
+              <p className="mt-2">첫 번째 책을 등록해보세요!</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+              {books.map((book) => (
+                <BookCard
+                  key={book.id}
+                  book={book}
+                  onPurchaseClick={handlePurchaseClick}
+                />
+              ))}
+            </div>
+          )}
         </div>
       </main>
 
@@ -199,8 +211,8 @@ export default function HomePage() {
         open={purchaseModalOpen}
         onClose={() => setPurchaseModalOpen(false)}
         book={selectedBook}
-        sellerEmail="seller@kookmin.ac.kr"
-        sellerPhone="010-1234-5678"
+        sellerEmail={selectedBook?.sellerEmail}
+        sellerPhone={selectedBook?.sellerPhone}
       />
     </div>
   );

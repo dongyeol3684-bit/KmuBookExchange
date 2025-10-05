@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,63 +14,24 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { useLocation } from "wouter";
-
-interface BookListing {
-  id: string;
-  title: string;
-  sellerName: string;
-  sellerEmail: string;
-  price: number;
-  status: string;
-  createdAt: string;
-}
-
-interface AdRequest {
-  id: string;
-  companyName: string;
-  ceoName: string;
-  phone: string;
-  email: string;
-  createdAt: string;
-}
+import { storage } from "@/lib/storage";
 
 export default function AdminPage() {
   const [, setLocation] = useLocation();
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [books, setBooks] = useState(storage.getBooks());
+  const [ads, setAds] = useState(storage.getAds());
 
-  const mockListings: BookListing[] = [
-    {
-      id: "1",
-      title: "자료구조와 알고리즘",
-      sellerName: "김국민",
-      sellerEmail: "student1@kookmin.ac.kr",
-      price: 15000,
-      status: "판매중",
-      createdAt: "2025-01-15 14:30",
-    },
-    {
-      id: "2",
-      title: "운영체제론",
-      sellerName: "이학생",
-      sellerEmail: "student2@kookmin.ac.kr",
-      price: 18000,
-      status: "판매완료",
-      createdAt: "2025-01-14 10:20",
-    },
-  ];
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setBooks(storage.getBooks());
+      setAds(storage.getAds());
+    }, 1000);
 
-  const mockAdRequests: AdRequest[] = [
-    {
-      id: "1",
-      companyName: "테크스타트업",
-      ceoName: "박대표",
-      phone: "02-1234-5678",
-      email: "contact@techstartup.com",
-      createdAt: "2025-01-16 09:00",
-    },
-  ];
+    return () => clearInterval(interval);
+  }, []);
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -168,7 +129,7 @@ export default function AdminPage() {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold" data-testid="text-total-listings">
-                {mockListings.length}건
+                {books.length}건
               </div>
             </CardContent>
           </Card>
@@ -178,7 +139,7 @@ export default function AdminPage() {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold" data-testid="text-active-listings">
-                {mockListings.filter((l) => l.status === "판매중").length}건
+                {books.filter((l) => !l.isSold).length}건
               </div>
             </CardContent>
           </Card>
@@ -188,7 +149,7 @@ export default function AdminPage() {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold" data-testid="text-ad-requests">
-                {mockAdRequests.length}건
+                {ads.length}건
               </div>
             </CardContent>
           </Card>
@@ -209,34 +170,42 @@ export default function AdminPage() {
                 <CardTitle>책 판매 등록 목록</CardTitle>
               </CardHeader>
               <CardContent>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>등록일시</TableHead>
-                      <TableHead>책 제목</TableHead>
-                      <TableHead>판매자</TableHead>
-                      <TableHead>이메일</TableHead>
-                      <TableHead>가격</TableHead>
-                      <TableHead>상태</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {mockListings.map((listing) => (
-                      <TableRow key={listing.id} data-testid={`row-listing-${listing.id}`}>
-                        <TableCell>{listing.createdAt}</TableCell>
-                        <TableCell className="font-medium">{listing.title}</TableCell>
-                        <TableCell>{listing.sellerName}</TableCell>
-                        <TableCell className="text-sm">{listing.sellerEmail}</TableCell>
-                        <TableCell>{listing.price.toLocaleString()}원</TableCell>
-                        <TableCell>
-                          <Badge variant={listing.status === "판매완료" ? "secondary" : "default"}>
-                            {listing.status}
-                          </Badge>
-                        </TableCell>
+                {books.length === 0 ? (
+                  <div className="text-center py-8 text-muted-foreground">
+                    등록된 책이 없습니다
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>등록일시</TableHead>
+                        <TableHead>책 제목</TableHead>
+                        <TableHead>판매자</TableHead>
+                        <TableHead>이메일</TableHead>
+                        <TableHead>가격</TableHead>
+                        <TableHead>상태</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {books.map((listing) => (
+                        <TableRow key={listing.id} data-testid={`row-listing-${listing.id}`}>
+                          <TableCell>
+                            {new Date(listing.createdAt).toLocaleString('ko-KR')}
+                          </TableCell>
+                          <TableCell className="font-medium">{listing.title}</TableCell>
+                          <TableCell>{listing.sellerName}</TableCell>
+                          <TableCell className="text-sm">{listing.sellerEmail}</TableCell>
+                          <TableCell>{listing.price.toLocaleString()}원</TableCell>
+                          <TableCell>
+                            <Badge variant={listing.isSold ? "secondary" : "default"}>
+                              {listing.isSold ? "판매완료" : "판매중"}
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -246,28 +215,36 @@ export default function AdminPage() {
                 <CardTitle>광고 신청 목록</CardTitle>
               </CardHeader>
               <CardContent>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>신청일시</TableHead>
-                      <TableHead>기업명</TableHead>
-                      <TableHead>대표자명</TableHead>
-                      <TableHead>전화번호</TableHead>
-                      <TableHead>이메일</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {mockAdRequests.map((ad) => (
-                      <TableRow key={ad.id} data-testid={`row-ad-${ad.id}`}>
-                        <TableCell>{ad.createdAt}</TableCell>
-                        <TableCell className="font-medium">{ad.companyName}</TableCell>
-                        <TableCell>{ad.ceoName}</TableCell>
-                        <TableCell>{ad.phone}</TableCell>
-                        <TableCell className="text-sm">{ad.email}</TableCell>
+                {ads.length === 0 ? (
+                  <div className="text-center py-8 text-muted-foreground">
+                    광고 신청이 없습니다
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>신청일시</TableHead>
+                        <TableHead>기업명</TableHead>
+                        <TableHead>대표자명</TableHead>
+                        <TableHead>전화번호</TableHead>
+                        <TableHead>이메일</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {ads.map((ad) => (
+                        <TableRow key={ad.id} data-testid={`row-ad-${ad.id}`}>
+                          <TableCell>
+                            {new Date(ad.createdAt).toLocaleString('ko-KR')}
+                          </TableCell>
+                          <TableCell className="font-medium">{ad.companyName}</TableCell>
+                          <TableCell>{ad.ceoName}</TableCell>
+                          <TableCell>{ad.phone}</TableCell>
+                          <TableCell className="text-sm">{ad.email}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
               </CardContent>
             </Card>
           </TabsContent>

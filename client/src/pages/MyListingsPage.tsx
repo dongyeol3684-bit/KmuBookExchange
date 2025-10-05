@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -6,66 +6,56 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useLocation } from "wouter";
 import { BookOpen } from "lucide-react";
-
-interface MyListing {
-  id: string;
-  title: string;
-  courseName: string;
-  price: number;
-  condition: string;
-  isSold: boolean;
-  createdAt: string;
-}
+import { storage, type BookListing } from "@/lib/storage";
 
 export default function MyListingsPage() {
   const [, setLocation] = useLocation();
-  const [listings, setListings] = useState<MyListing[]>([
-    {
-      id: "1",
-      title: "자료구조와 알고리즘",
-      courseName: "자료구조",
-      price: 15000,
-      condition: "상",
-      isSold: false,
-      createdAt: "2025-01-15",
-    },
-    {
-      id: "2",
-      title: "운영체제론",
-      courseName: "운영체제",
-      price: 18000,
-      condition: "중",
-      isSold: false,
-      createdAt: "2025-01-14",
-    },
-  ]);
+  const [user, setUser] = useState(storage.getUser());
+  const [myListings, setMyListings] = useState<BookListing[]>([]);
+
+  useEffect(() => {
+    const storedUser = storage.getUser();
+    if (!storedUser) {
+      setLocation("/");
+      return;
+    }
+    setUser(storedUser);
+    
+    const allBooks = storage.getBooks();
+    const userBooks = allBooks.filter(book => book.sellerEmail === storedUser.email);
+    setMyListings(userBooks);
+  }, [setLocation]);
 
   const handleMarkAsSold = (id: string) => {
-    setListings(
-      listings.map((listing) =>
-        listing.id === id ? { ...listing, isSold: true } : listing
-      )
-    );
-    console.log(`책 ${id} 판매완료 처리`);
+    storage.updateBook(id, { isSold: true });
+    const allBooks = storage.getBooks();
+    const userBooks = allBooks.filter(book => book.sellerEmail === user?.email);
+    setMyListings(userBooks);
+    alert("판매완료로 처리되었습니다!");
+  };
+
+  const handleLogout = () => {
+    storage.clearUser();
+    setLocation("/");
   };
 
   return (
     <div className="min-h-screen flex flex-col">
       <Header
-        onSellClick={() => console.log("판매하기")}
-        onMyListingsClick={() => console.log("판매 책 관리")}
-        onLoginClick={() => console.log("로그인")}
+        onSellClick={() => setLocation("/")}
+        onMyListingsClick={() => console.log("현재 페이지")}
+        onLoginClick={() => setLocation("/")}
         onLogoClick={() => setLocation("/")}
-        isAuthenticated={true}
-        userEmail="student@kookmin.ac.kr"
-        onLogout={() => setLocation("/")}
+        isAuthenticated={!!user}
+        userEmail={user?.email}
+        onLogout={handleLogout}
       />
 
       <main className="flex-1 py-8">
         <div className="max-w-7xl mx-auto px-4">
           <h1 className="text-3xl font-bold mb-8">내 판매 책 관리</h1>
 
-          {listings.length === 0 ? (
+          {myListings.length === 0 ? (
             <Card className="text-center py-12">
               <CardContent>
                 <BookOpen className="h-16 w-16 mx-auto mb-4 text-muted-foreground" />
@@ -79,7 +69,7 @@ export default function MyListingsPage() {
             </Card>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {listings.map((listing) => (
+              {myListings.map((listing) => (
                 <Card key={listing.id} data-testid={`card-listing-${listing.id}`}>
                   <CardHeader>
                     <div className="flex items-start justify-between gap-2">
@@ -106,7 +96,7 @@ export default function MyListingsPage() {
                         {listing.condition}
                       </Badge>
                       <Badge variant="outline" data-testid={`badge-date-${listing.id}`}>
-                        {listing.createdAt}
+                        {new Date(listing.createdAt).toLocaleDateString('ko-KR')}
                       </Badge>
                     </div>
                   </CardContent>
@@ -128,7 +118,15 @@ export default function MyListingsPage() {
         </div>
       </main>
 
-      <Footer onAdSubmit={(data) => console.log("광고 신청:", data)} />
+      <Footer onAdSubmit={(data) => {
+        const newAd = {
+          id: Date.now().toString(),
+          ...data,
+          createdAt: new Date().toISOString(),
+        };
+        storage.addAd(newAd);
+        alert("광고 신청이 접수되었습니다!");
+      }} />
     </div>
   );
 }

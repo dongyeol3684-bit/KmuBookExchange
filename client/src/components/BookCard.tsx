@@ -13,6 +13,8 @@ export interface Book {
   imageUrl?: string;
   sellerName: string;
   sellerStudentId: string;
+  sellerEmail?: string;
+  sellerPhone?: string;
   isSold?: boolean;
 }
 
