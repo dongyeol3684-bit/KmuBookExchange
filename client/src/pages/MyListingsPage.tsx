@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -6,37 +6,94 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useLocation } from "wouter";
 import { BookOpen } from "lucide-react";
-import { storage, type BookListing } from "@/lib/storage";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+
+interface UserData {
+  id: string;
+  email: string;
+  name: string;
+  studentId: string;
+  department: string;
+  phone: string;
+}
+
+interface Book {
+  id: string;
+  title: string;
+  courseName: string;
+  department: string;
+  price: number;
+  condition: string;
+  isSold: boolean;
+  createdAt: string;
+  sellerName: string;
+  sellerStudentId: string;
+  sellerEmail: string;
+  sellerPhone: string;
+}
 
 export default function MyListingsPage() {
   const [, setLocation] = useLocation();
-  const [user, setUser] = useState(storage.getUser());
-  const [myListings, setMyListings] = useState<BookListing[]>([]);
 
-  useEffect(() => {
-    const storedUser = storage.getUser();
-    if (!storedUser) {
+  const { data: user } = useQuery<UserData>({
+    queryKey: ["/api/auth/me"],
+    retry: false,
+  });
+
+  const { data: myListings = [], isLoading } = useQuery<Book[]>({
+    queryKey: ["/api/books/my"],
+    enabled: !!user,
+  });
+
+  const logoutMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/auth/logout");
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
       setLocation("/");
-      return;
-    }
-    setUser(storedUser);
-    
-    const allBooks = storage.getBooks();
-    const userBooks = allBooks.filter(book => book.sellerEmail === storedUser.email);
-    setMyListings(userBooks);
-  }, [setLocation]);
+    },
+  });
 
-  const handleMarkAsSold = (id: string) => {
-    storage.updateBook(id, { isSold: true });
-    const allBooks = storage.getBooks();
-    const userBooks = allBooks.filter(book => book.sellerEmail === user?.email);
-    setMyListings(userBooks);
-    alert("판매완료로 처리되었습니다!");
-  };
+  const markAsSoldMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("PATCH", `/api/books/${id}`, { isSold: true });
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/books/my"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/books"] });
+      alert("판매완료로 처리되었습니다!");
+    },
+  });
+
+  const createAdMutation = useMutation({
+    mutationFn: async (data: {
+      companyName: string;
+      ceoName: string;
+      phone: string;
+      email: string;
+    }) => {
+      const res = await apiRequest("POST", "/api/ads", data);
+      return await res.json();
+    },
+    onSuccess: () => {
+      alert("광고 신청이 접수되었습니다!");
+    },
+  });
+
+  if (!user) {
+    setLocation("/");
+    return null;
+  }
 
   const handleLogout = () => {
-    storage.clearUser();
-    setLocation("/");
+    logoutMutation.mutate();
+  };
+
+  const handleMarkAsSold = (id: string) => {
+    markAsSoldMutation.mutate(id);
   };
 
   return (
@@ -55,7 +112,11 @@ export default function MyListingsPage() {
         <div className="max-w-7xl mx-auto px-4">
           <h1 className="text-3xl font-bold mb-8">내 판매 책 관리</h1>
 
-          {myListings.length === 0 ? (
+          {isLoading ? (
+            <div className="text-center py-12 text-muted-foreground">
+              <p>로딩 중...</p>
+            </div>
+          ) : myListings.length === 0 ? (
             <Card className="text-center py-12">
               <CardContent>
                 <BookOpen className="h-16 w-16 mx-auto mb-4 text-muted-foreground" />
@@ -105,7 +166,7 @@ export default function MyListingsPage() {
                       className="w-full"
                       variant={listing.isSold ? "outline" : "default"}
                       onClick={() => handleMarkAsSold(listing.id)}
-                      disabled={listing.isSold}
+                      disabled={listing.isSold || markAsSoldMutation.isPending}
                       data-testid={`button-mark-sold-${listing.id}`}
                     >
                       {listing.isSold ? "판매완료됨" : "판매완료"}
@@ -118,15 +179,7 @@ export default function MyListingsPage() {
         </div>
       </main>
 
-      <Footer onAdSubmit={(data) => {
-        const newAd = {
-          id: Date.now().toString(),
-          ...data,
-          createdAt: new Date().toISOString(),
-        };
-        storage.addAd(newAd);
-        alert("광고 신청이 접수되었습니다!");
-      }} />
+      <Footer onAdSubmit={(data) => createAdMutation.mutate(data)} />
     </div>
   );
 }

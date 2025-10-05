@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import BookCard, { type Book } from "@/components/BookCard";
 import AuthModal from "@/components/AuthModal";
@@ -6,7 +7,16 @@ import PurchaseContactModal from "@/components/PurchaseContactModal";
 import BookListingForm, { type BookListingFormData } from "@/components/BookListingForm";
 import Footer from "@/components/Footer";
 import { useLocation } from "wouter";
-import { storage, type BookListing } from "@/lib/storage";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+
+interface UserData {
+  id: string;
+  email: string;
+  name: string;
+  studentId: string;
+  department: string;
+  phone: string;
+}
 
 export default function HomePage() {
   const [, setLocation] = useLocation();
@@ -14,22 +24,101 @@ export default function HomePage() {
   const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
   const [showListingForm, setShowListingForm] = useState(false);
-  
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [user, setUser] = useState(storage.getUser());
-  const [books, setBooks] = useState<BookListing[]>([]);
 
-  useEffect(() => {
-    const storedUser = storage.getUser();
-    if (storedUser) {
-      setIsAuthenticated(true);
-      setUser(storedUser);
-    }
-    setBooks(storage.getBooks());
-  }, []);
+  const { data: user, isLoading: userLoading } = useQuery<UserData>({
+    queryKey: ["/api/auth/me"],
+    retry: false,
+  });
+
+  const { data: books = [], isLoading: booksLoading } = useQuery<Book[]>({
+    queryKey: ["/api/books"],
+  });
+
+  const loginMutation = useMutation({
+    mutationFn: async ({ email, password }: { email: string; password: string }) => {
+      const res = await apiRequest("POST", "/api/auth/login", { email, password });
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      setAuthModalOpen(false);
+    },
+    onError: () => {
+      alert("로그인에 실패했습니다. 이메일과 비밀번호를 확인해주세요.");
+    },
+  });
+
+  const signupMutation = useMutation({
+    mutationFn: async (data: {
+      email: string;
+      password: string;
+      name: string;
+      studentId: string;
+      department: string;
+      phone: string;
+    }) => {
+      const res = await apiRequest("POST", "/api/auth/signup", data);
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      setAuthModalOpen(false);
+      alert("회원가입이 완료되었습니다!");
+    },
+    onError: () => {
+      alert("회원가입에 실패했습니다. 이미 등록된 이메일일 수 있습니다.");
+    },
+  });
+
+  const logoutMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/auth/logout");
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+    },
+  });
+
+  const createBookMutation = useMutation({
+    mutationFn: async (data: BookListingFormData) => {
+      const res = await apiRequest("POST", "/api/books", {
+        title: data.title,
+        courseName: data.courseName,
+        department: data.department,
+        price: parseInt(data.price),
+        condition: data.condition,
+        description: data.description,
+      });
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/books"] });
+      setShowListingForm(false);
+      alert("책이 성공적으로 등록되었습니다!");
+    },
+    onError: () => {
+      alert("책 등록에 실패했습니다.");
+    },
+  });
+
+  const createAdMutation = useMutation({
+    mutationFn: async (data: {
+      companyName: string;
+      ceoName: string;
+      phone: string;
+      email: string;
+    }) => {
+      const res = await apiRequest("POST", "/api/ads", data);
+      return await res.json();
+    },
+    onSuccess: () => {
+      alert("광고 신청이 접수되었습니다!");
+    },
+  });
 
   const handleSellClick = () => {
-    if (!isAuthenticated) {
+    if (!user) {
       setAuthModalOpen(true);
     } else {
       setShowListingForm(true);
@@ -46,15 +135,7 @@ export default function HomePage() {
   };
 
   const handleLogin = (email: string, password: string) => {
-    console.log("로그인:", email, password);
-    const existingUser = storage.getUser();
-    if (existingUser && existingUser.email === email) {
-      setIsAuthenticated(true);
-      setUser(existingUser);
-      setAuthModalOpen(false);
-    } else {
-      alert("등록되지 않은 사용자입니다. 회원가입을 먼저 진행해주세요.");
-    }
+    loginMutation.mutate({ email, password });
   };
 
   const handleSignup = (
@@ -65,46 +146,15 @@ export default function HomePage() {
     department: string,
     phone: string
   ) => {
-    const userData = { email, name, studentId, department, phone };
-    storage.setUser(userData);
-    setIsAuthenticated(true);
-    setUser(userData);
-    setAuthModalOpen(false);
-    alert("회원가입이 완료되었습니다!");
+    signupMutation.mutate({ email, password, name, studentId, department, phone });
   };
 
   const handleLogout = () => {
-    storage.clearUser();
-    setIsAuthenticated(false);
-    setUser(null);
+    logoutMutation.mutate();
   };
 
   const handleListingSubmit = (data: BookListingFormData) => {
-    if (!user) return;
-
-    const imageUrl = data.image ? URL.createObjectURL(data.image) : undefined;
-    
-    const newBook: BookListing = {
-      id: Date.now().toString(),
-      title: data.title,
-      courseName: data.courseName,
-      department: data.department,
-      price: parseInt(data.price),
-      condition: data.condition,
-      description: data.description,
-      imageUrl,
-      sellerName: user.name,
-      sellerEmail: user.email,
-      sellerStudentId: user.studentId,
-      sellerPhone: user.phone,
-      isSold: false,
-      createdAt: new Date().toISOString(),
-    };
-
-    storage.addBook(newBook);
-    setBooks(storage.getBooks());
-    setShowListingForm(false);
-    alert("책이 성공적으로 등록되었습니다!");
+    createBookMutation.mutate(data);
   };
 
   const handleAdSubmit = (data: {
@@ -113,13 +163,7 @@ export default function HomePage() {
     phone: string;
     email: string;
   }) => {
-    const newAd = {
-      id: Date.now().toString(),
-      ...data,
-      createdAt: new Date().toISOString(),
-    };
-    storage.addAd(newAd);
-    alert("광고 신청이 접수되었습니다!");
+    createAdMutation.mutate(data);
   };
 
   if (showListingForm) {
@@ -130,7 +174,7 @@ export default function HomePage() {
           onMyListingsClick={handleMyListingsClick}
           onLoginClick={() => setAuthModalOpen(true)}
           onLogoClick={() => setShowListingForm(false)}
-          isAuthenticated={isAuthenticated}
+          isAuthenticated={!!user}
           userEmail={user?.email}
           onLogout={handleLogout}
         />
@@ -156,7 +200,7 @@ export default function HomePage() {
         onMyListingsClick={handleMyListingsClick}
         onLoginClick={() => setAuthModalOpen(true)}
         onLogoClick={() => setLocation("/")}
-        isAuthenticated={isAuthenticated}
+        isAuthenticated={!!user}
         userEmail={user?.email}
         onLogout={handleLogout}
       />
@@ -179,7 +223,11 @@ export default function HomePage() {
             </p>
           </div>
 
-          {books.length === 0 ? (
+          {booksLoading ? (
+            <div className="text-center py-12 text-muted-foreground">
+              <p>로딩 중...</p>
+            </div>
+          ) : books.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
               <p>아직 등록된 책이 없습니다.</p>
               <p className="mt-2">첫 번째 책을 등록해보세요!</p>

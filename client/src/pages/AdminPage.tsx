@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,24 +15,44 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { useLocation } from "wouter";
-import { storage } from "@/lib/storage";
+
+interface Book {
+  id: string;
+  title: string;
+  courseName: string;
+  price: number;
+  isSold: boolean;
+  createdAt: string;
+  sellerName: string;
+  sellerEmail: string;
+}
+
+interface Ad {
+  id: string;
+  companyName: string;
+  ceoName: string;
+  phone: string;
+  email: string;
+  createdAt: string;
+}
 
 export default function AdminPage() {
   const [, setLocation] = useLocation();
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [books, setBooks] = useState(storage.getBooks());
-  const [ads, setAds] = useState(storage.getAds());
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setBooks(storage.getBooks());
-      setAds(storage.getAds());
-    }, 1000);
+  const { data: books = [], refetch: refetchBooks } = useQuery<Book[]>({
+    queryKey: ["/api/books"],
+    enabled: isLoggedIn,
+    refetchInterval: 3000,
+  });
 
-    return () => clearInterval(interval);
-  }, []);
+  const { data: ads = [], refetch: refetchAds } = useQuery<Ad[]>({
+    queryKey: ["/api/ads"],
+    enabled: isLoggedIn,
+    refetchInterval: 3000,
+  });
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
